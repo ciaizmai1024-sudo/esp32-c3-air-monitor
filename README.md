@@ -7,7 +7,7 @@ ESPHome 固件配置仓库，可用 **GitHub Actions 自动构建**，也可本�
 | `air-monitor.yaml` | 固件：PM2.5/PM10/甲醛/温湿度 + OLED 三页轮播 + Web 服务器 | ESP32-C3 + PMS5003ST + SH1106 128x64 |
 
 - ESPHome 版本：**2026.8.2**（CI 与本地保持一致）
-- 平台：`esp32-c3-devkitm-1`，framework `arduino`（ESP-IDF 5.5.5 工具链）
+- 平台：`esp32-c3-devkitm-1`，framework `esp-idf`（验证 GitHub HTTPS 证书）
 
 ## 引脚接线（air-monitor.yaml）
 
@@ -19,56 +19,42 @@ ESPHome 固件配置仓库，可用 **GitHub Actions 自动构建**，也可本�
 
 > 注意：ESP32-C3 的 GPIO2 / GPIO8 / GPIO9 是 strapping 引脚，尽量避免用作 I2C。
 
-## GitHub Actions 自动构建
+## 已有设备：保留原来的 Wi‑Fi
 
-工作流：`.github/workflows/esphome.yml`（官方 action `esphome/build-action@v8.1.0`，Docker 镜像 `ghcr.io/esphome/esphome`）
+旧固件把主 Wi‑Fi 的 SSID 和密码编译进固件，直接刷没有凭据的公开版不保证联网。先做一次本地迁移：
 
-- **push / PR / 手动触发**：编译 `air-monitor.yaml`，产物以 `<name>-<platform>` 命名的 artifact 提供（含 `.bin`、`manifest.json`、`.elf`）
-- **打 tag 推送**（如 `git tag v1.0.0 && git push --tags`）：自动发布到 GitHub Release
+1. 在可信电脑上复用原来编译设备的 `secrets.yaml`（保持 `wifi_ssid` 和 `wifi_password` 不变）。文件已被 Git 忽略，不要上传，也不要把迁移固件传到公开仓库。
+2. 备份旧的可用 OTA 固件，确认 USB 串口可用。在原局域网内，用现有 ESPHome OTA 路径推送一次迁移版；不要擦除整片闪存或写入 factory 镜像。
 
-触发方式：
+   ```sh
+   esphome run air-monitor-bootstrap.yaml --device <设备原来的局域网IP>
+   ```
 
-```bash
-git init -b main
-git add .
-git commit -m "ESPHome air monitor + CI"
-git remote add origin https://github.com/<你的用户名>/esphome.git
-git push -u origin main
+3. 迁移版用 ESPHome 的 `wifi.configure(save: true)` 将同一组凭据写入设备闪存。确认设备连回原网络、重启后仍能访问，检查网页、OLED 和传感器显示。之后才用不含密码的通用版验证 OTA。
+4. 没有旧 `secrets.yaml` 时，不能把旧固件的编译时凭据当作已保存在闪存里的配置。可走 USB 串口 Improv，输入原来的 SSID 和密码；不用更换路由器密码。
+
+本项目的通用版保留局域网 ESPHome OTA，但不广播旧版的应急热点。失联可用 USB 串口 Improv 重新配同一 Wi‑Fi；先核对板上 USB 口支持所配置的 `USB_SERIAL_JTAG`。仅接 USB–UART 桥的板可在本地按接线将 logger 改为 `UART0` 后恢复。不要为恢复网络随意执行整片擦除。
+
+**安全提醒：**旧的公开构建流程会把构建时的 Wi‑Fi 配置编译进固件（即使源码用了 GitHub Secrets）。若曾以真实密码构建并上传产物，请把该密码视为可能已暴露，检查旧 Release/Artifacts 并考虑更换。新的公开构建不读取设备密码。此项目的网页和既有 LAN OTA 未增加认证，请仅放在可信局域网，不要对公网开放。
+
+## GitHub 自动升级
+
+- 设备每小时经 HTTPS 检查 GitHub Releases 里的 `air-monitor-ota-v2.json`。只自动安装比当前版本新的正式版，拒绝旧版本、相同版本和预发布版本。网页的 **Automatic GitHub Updates** 开关可以暂停自动安装。
+- 只下载 ESP32-C3 应用 OTA 镜像，不写 Bootloader、分区表或 NVS。ESPHome 校验固件 MD5；Release 附 SHA256，供离线复核。TLS 校验开启；MD5 不当作签名。
+- 未联网、Release 尚无该 manifest、下载失败或校验失败时，不会安装新的镜像。真机能否通过 bootloader 自动回滚，取决于旧设备的 bootloader，尚不能靠编译结果确认。
+- 推送或 PR 会运行单元测试和 ESPHome 编译，不会发布。审核并合并后，在已进入 `main` 的提交上创建新的稳定标签（首次示例 `v1.1.0`）；标签触发构建并发布，先附齐文件才设为 Latest。不要重新使用旧标签。发布意味着已迁移且打开自动更新的设备会在之后的检查中安装。
+
+```sh
+git tag -a v1.1.0 -m "ESP32-C3 GitHub OTA"
+git push origin v1.1.0
 ```
 
-### 仓库 Secrets（可选，建议配置）
+不带凭据的通用版本地编译（不刷机）：
 
-`secrets.yaml` 已被 `.gitignore` 忽略，CI 会用下面 Secrets 重建；未配置时回退到默认值。
-
-- `WIFI_SSID`
-- `WIFI_PASSWORD`
-- `AP_PASSWORD`
-
-## 本地编译
-
-```bash
-# 需要 Python 3.11+
+```sh
 python3 -m venv .venv && source .venv/bin/activate
 pip install esphome==2026.8.2
-
-esphome compile air-monitor.yaml     # 产物: .esphome/build/air-monitor/build/*.bin
-esphome run air-monitor.yaml         # 编译 + 烧录（USB）
-esphome dashboard .                  # 网页版编辑器
+esphome compile air-monitor.yaml
 ```
 
-首次编译会下载 ESP-IDF 工具链（约 1 GB，缓存在 `~/.esphome` / `~/.cache/esphome`）。
-
-## 烧录方式
-
-1. **USB**：`esphome run air-monitor.yaml`
-2. **OTA**：设备联网后在 ESPHome Dashboard / Home Assistant 中一键更新
-3. **网页刷机**：用 [esp-web-tools](https://esphome.github.io/esp-web-tools/) 加载 CI 产物里的 `manifest.json`
-
-## 目录说明
-
-```
-air-monitor.yaml      固件配置
-secrets.yaml          本地凭据（不入库）
-fonts/DejaVuSans.ttf  OLED 字体（跨平台，勿用 C:/Windows/Fonts 绝对路径）
-.esphome/             构建缓存（不入库）
-```
+首台设备验收：迁移后重启并确认联网 → 在备有 USB 恢复手段的测试设备上验证新版安装 → 再重启确认原 Wi‑Fi、OLED、网页和传感器 → 确认同版本不重复安装。不要直接在生产设备上首测。
