@@ -50,12 +50,8 @@ ESPHome 固件配置仓库，可用 **GitHub Actions 自动构建**，也可本�
 - 设备每小时经 HTTPS 检查 GitHub Releases 里的 `air-monitor-ota-v2.json`。只自动安装比当前版本新的正式版，拒绝旧版本、相同版本和预发布版本。网页的 **Automatic GitHub Updates** 开关可以暂停自动安装。
 - 只下载 ESP32-C3 应用 OTA 镜像，不写 Bootloader、分区表或 NVS。ESPHome 校验固件 MD5；Release 附 SHA256，供离线复核。TLS 校验开启；MD5 不当作签名。
 - 未联网、Release 尚无该 manifest、下载失败或校验失败时，不会安装新的镜像。真机能否通过 bootloader 自动回滚，取决于旧设备的 bootloader，尚不能靠编译结果确认。
-- 推送或 PR 会运行单元测试和 ESPHome 编译，不会发布。审核并合并后，在已进入 `main` 的提交上创建新的稳定标签（首次示例 `v1.1.0`）；标签触发构建并发布，先附齐文件才设为 Latest。不要重新使用旧标签。发布意味着已迁移且打开自动更新的设备会在之后的检查中安装。
-
-```sh
-git tag -a v1.1.0 -m "ESP32-C3 GitHub OTA"
-git push origin v1.1.0
-```
+- PR 和普通分支推送只测试，不发布。把 `release-version.txt` 提升到一个比当前正式版更新的版本（例如 `1.1.0`），经审核合入 `main` 后，CI 会先测试和编译，再为该提交创建标签和正式 Release。也支持已在 `main` 的提交上手动推送新稳定标签。只有 OTA 文件、清单和校验文件齐全，才设为 Latest。不要重用旧版本号。
+- 发布后，已经迁移的设备若打开自动更新，将在之后的检查中安装。迁移版固件带 Wi‑Fi 密码，只在本地保留，不应作为 Release 附件。
 
 不带凭据的通用版本地编译（不刷机）：
 
