@@ -63,6 +63,10 @@ jobs:
           /tmp/ota_version
           g++ -std=c++17 -Wall -Wextra -Werror tests/pms_cycle.cpp -o /tmp/pms_cycle
           /tmp/pms_cycle
+          g++ -std=c++17 -Wall -Wextra -Werror tests/history_ring.cpp -o /tmp/history_ring
+          /tmp/history_ring
+          python3 tests/check_local_web.py
+          node --test tests/ota_page.cjs tests/history_page.cjs
       # Never inject Wi-Fi, AP passwords or any other device secrets into CI.
       - name: Build generic ESP32-C3 firmware
         id: firmware

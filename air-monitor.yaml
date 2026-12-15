@@ -10,6 +10,17 @@ esphome:
   includes:
     - ota_version.h
     - pms_cycle.h
+    - history_ring.h
+    - history_page.h
+    - history_web.h
+    - air_web.h
+  on_boot:
+    - priority: 350
+      then:
+        - lambda: web_server::air_pages().begin(id(air_http_base), id(air_http_live));
+    - priority: -100
+      then:
+        - lambda: air_monitor::history::register_web();
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -32,6 +43,7 @@ api:
 ota:
   - platform: esphome
   - platform: http_request
+  - platform: web_server
 
 # Do not put ssid/password here: without a compiled station, ESPHome uses
 # a stable preference key across releases instead of the config hash.
@@ -42,9 +54,21 @@ wifi:
 # Credential recovery over USB without erasing flash.
 improv_serial:
 
+# Store timestamps in UTC. The browser renders hourly times in its own timezone.
+time:
+  - platform: sntp
+    id: air_history_clock
+    timezone: Etc/UTC
+    servers:
+      - ntp.aliyun.com
+      - time.cloudflare.com
+      - pool.ntp.org
+
 http_request:
   verify_ssl: true
   buffer_size_rx: 4096
+  # GitHub release assets redirect to a long signed URL; the request line uses TX.
+  buffer_size_tx: 4096
   timeout: 20s
 
 update:
@@ -66,9 +90,20 @@ update:
             then:
               - update.perform: github_firmware
 
+web_server_base:
+  id: air_http_base
+
 web_server:
+  id: air_http_live
+  web_server_base_id: air_http_base
   port: 80
+  version: 2
   local: true
+  auth:
+    type: digest
+    username: air
+    # Not a usable password; replaced from device-local preferences before Wi-Fi starts.
+    password: "boot-time-local-key-not-usable"
 
 # ======================
 # PMS SET 控制
@@ -89,6 +124,12 @@ switch:
   - platform: template
     id: pms_continuous
     name: "PMS Continuous Sampling"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    id: oled_chinese
+    name: "OLED 中文 (English off)"
+    icon: mdi:translate
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
   - platform: gpio
@@ -192,6 +233,14 @@ font:
     id: f16
     size: 16
 
+  - file: "fonts/AirMonitorCJK.otf"
+    id: f_zh
+    size: 14
+    glyphsets: []
+    glyphs:
+      - " 0123456789-.%:C"
+      - "空气监测细粗颗粒等级待优良轻度中重环境温湿其他甲醛"
+
 
 
 # ======================
@@ -270,8 +319,11 @@ sensor:
         - lambda: |-
             if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
-
-
+      # PMS5003ST publishes PM2.5 and temperature before humidity in each accepted frame.
+      on_value:
+        then:
+          - lambda: |-
+              air_monitor::history::record(millis(), id(temperature).get_raw_state(), x, id(pm25).get_raw_state());
 
     formaldehyde:
 
@@ -362,6 +414,17 @@ display:
     lambda: |-
 
       static int page=0;
+      static unsigned screen_cycle = 0;
+      static bool show_login = true;
+      if (show_login && millis() >= 120000) show_login = false;
+      if (show_login && (screen_cycle++ % 4 == 0)) {
+        it.print(0, 0, id(f16), "Web login");
+        it.print(0, 19, id(f12), "User: air");
+        const auto *key = web_server::air_pages().password();
+        it.printf(0, 34, id(f12), "%.8s", key);
+        it.printf(0, 48, id(f12), "%.8s", key + 8);
+        return;
+      }
 
 
       page++;
@@ -372,6 +435,36 @@ display:
         page=0;
 
 
+
+      if (id(oled_chinese).state) {
+        const auto &level = id(aqi_level).state;
+        const char *label = "等待";
+        if (level == "Good") label = "优";
+        else if (level == "Moderate") label = "良";
+        else if (level == "Unhealthy") label = "轻度";
+        else if (level == "Bad") label = "中度";
+        else if (level == "Danger") label = "重度";
+
+        // Keep rows inside the 128x64 panel at the 14 px font size.
+        auto value_line = [&](int y, const char *name, float value, int decimals, const char *unit) {
+          if (isnan(value)) it.printf(0, y, id(f_zh), "%s: --", name);
+          else it.printf(0, y, id(f_zh), "%s: %.*f%s", name, decimals, value, unit);
+        };
+        if (page == 0) {
+          it.print(0, 0, id(f_zh), "空气监测");
+          value_line(22, "细颗粒", id(pm25).state, 0, "");
+          it.printf(0, 42, id(f_zh), "等级: %s", label);
+        } else if (page == 1) {
+          it.print(0, 0, id(f_zh), "环境");
+          value_line(22, "温度", id(temperature).state, 1, " C");
+          value_line(42, "湿度", id(humidity).state, 0, "%");
+        } else {
+          it.print(0, 0, id(f_zh), "其他");
+          value_line(22, "粗颗粒", id(pm10).state, 0, "");
+          value_line(42, "甲醛", id(hcho).state, 0, "");
+        }
+        return;
+      }
 
       if(page==0)
 
