@@ -121,12 +121,6 @@ number:
     optimistic: true
     restore_value: true
 
-globals:
-  - id: pms_cycle
-    type: air_monitor::PmsCycle
-    restore_value: false
-    initial_value: 'air_monitor::PmsCycle{}'
-
 interval:
   - interval: 250ms
     then:
@@ -135,7 +129,7 @@ interval:
           const auto minutes = id(pms_period).state;
           const auto seconds = id(pms_sample_seconds).state;
           const bool ready = minutes >= 2 && minutes <= 60 && seconds >= 5 && seconds <= 60;
-          const auto phase = id(pms_cycle).tick(millis(), ready && id(pms_monitoring).state,
+          const auto phase = air_monitor::pms_controller().tick(millis(), ready && id(pms_monitoring).state,
                                                ready ? static_cast<unsigned>(minutes) : 3,
                                                ready ? static_cast<unsigned>(seconds) : 10,
                                                id(pms_continuous).state);
@@ -228,7 +222,7 @@ sensor:
       name: "PM1"
       filters:
         - lambda: |-
-            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
 
 
@@ -239,7 +233,7 @@ sensor:
       name: "PM2.5"
       filters:
         - lambda: |-
-            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
 
 
@@ -250,7 +244,7 @@ sensor:
       name: "PM10"
       filters:
         - lambda: |-
-            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
 
 
@@ -262,7 +256,7 @@ sensor:
       name: "Temperature"
       filters:
         - lambda: |-
-            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
 
 
@@ -274,7 +268,7 @@ sensor:
       name: "Humidity"
       filters:
         - lambda: |-
-            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
 
 
@@ -286,7 +280,7 @@ sensor:
       name: "HCHO"
       filters:
         - lambda: |-
-            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            if (!air_monitor::pms_controller().accepts(millis()) || !id(pms_monitoring).state) return {};
             return x;
 
 
