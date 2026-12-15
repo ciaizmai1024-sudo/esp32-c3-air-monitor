@@ -45,6 +45,8 @@ improv_serial:
 http_request:
   verify_ssl: true
   buffer_size_rx: 4096
+  # GitHub release assets redirect to a long signed URL; the request line uses TX.
+  buffer_size_tx: 4096
   timeout: 20s
 
 update:
