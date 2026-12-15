@@ -128,7 +128,7 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
   - platform: template
     id: oled_chinese
-    name: "OLED 中文 / English"
+    name: "OLED 中文 (English off)"
     icon: mdi:translate
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
@@ -239,7 +239,7 @@ font:
     glyphsets: []
     glyphs:
       - " 0123456789-.%:C"
-      - "空气监测细粗颗粒等级等待优良轻度中重环境温湿其他甲醛"
+      - "空气监测细粗颗粒等级待优良轻度中重环境温湿其他甲醛"
 
 
 
@@ -323,7 +323,7 @@ sensor:
       on_value:
         then:
           - lambda: |-
-              air_monitor::history::record(millis(), id(temperature).state, x, id(pm25).state);
+              air_monitor::history::record(millis(), id(temperature).get_raw_state(), x, id(pm25).get_raw_state());
 
     formaldehyde:
 
