@@ -17,11 +17,15 @@ esp32:
   framework:
     type: esp-idf
 
+debug:
+  update_interval: 60s
+
 logger:
   level: DEBUG
   hardware_uart: USB_SERIAL_JTAG
 
 api:
+  # Keep the standalone webpage running without a native API client.
   reboot_timeout: 0s
 
 # Keep the LAN OTA path for migration and recovery.
@@ -32,6 +36,7 @@ ota:
 # Do not put ssid/password here: without a compiled station, ESPHome uses
 # a stable preference key across releases instead of the config hash.
 wifi:
+  # Reconnect in place; do not reboot the ESP32 on a periodic Wi-Fi timer.
   reboot_timeout: 0s
 
 # Credential recovery over USB without erasing flash.
@@ -81,6 +86,11 @@ switch:
     name: "PMS Monitoring"
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: pms_continuous
+    name: "PMS Continuous Sampling"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
   - platform: gpio
     pin: GPIO3
     id: pms_power
@@ -127,7 +137,8 @@ interval:
           const bool ready = minutes >= 2 && minutes <= 60 && seconds >= 5 && seconds <= 60;
           const auto phase = id(pms_cycle).tick(millis(), ready && id(pms_monitoring).state,
                                                ready ? static_cast<unsigned>(minutes) : 3,
-                                               ready ? static_cast<unsigned>(seconds) : 10);
+                                               ready ? static_cast<unsigned>(seconds) : 10,
+                                               id(pms_continuous).state);
           const bool awake = phase == Phase::Warming || phase == Phase::Sampling;
           if (awake != id(pms_power).state) {
             if (awake) id(pms_power).turn_on();
@@ -141,7 +152,9 @@ interval:
             switch (phase) {
               case Phase::Paused: id(pms_status).publish_state("Paused (last reading held)"); break;
               case Phase::Warming: id(pms_status).publish_state("Warming up (last reading held)"); break;
-              case Phase::Sampling: id(pms_status).publish_state("Sampling"); break;
+              case Phase::Sampling:
+                id(pms_status).publish_state(id(pms_continuous).state ? "Continuous sampling" : "Sampling");
+                break;
               case Phase::Sleeping: id(pms_status).publish_state("Sleeping (last reading held)"); break;
             }
           }
@@ -192,6 +205,10 @@ font:
 # ======================
 
 sensor:
+  - platform: uptime
+    name: "Device Uptime"
+    update_interval: 15s
+    entity_category: diagnostic
 
 
   - platform: pmsx003
@@ -280,6 +297,10 @@ sensor:
 
 
 text_sensor:
+  - platform: debug
+    reset_reason:
+      name: "Last Reset Reason"
+      entity_category: diagnostic
   - platform: template
     name: "PMS Status"
     id: pms_status
