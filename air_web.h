@@ -66,7 +66,11 @@ form.addEventListener('submit',async event=>{
   }
   status.textContent='未确认设备已重启。请检查设备后再操作，不要直接重复上传。'
  }
- xhr.onload=()=>{if(xhr.status===200){void wait()}else{status.textContent='设备拒绝更新（HTTP '+xhr.status+'）。';button.disabled=false}}
+ xhr.onload=()=>{
+  if(xhr.status===200&&xhr.responseText.trim()==='Update Successful!'){void wait();return}
+  status.textContent=xhr.status===200?'设备未接受固件，请核对版本和型号。':'设备拒绝更新（HTTP '+xhr.status+'）。';
+  button.disabled=false
+ }
  xhr.onerror=xhr.ontimeout=()=>{void wait()}
  xhr.open('POST','/update');xhr.timeout=90000;xhr.send(data)
 })
