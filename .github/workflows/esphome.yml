@@ -8,6 +8,8 @@ on:
       - '**.yaml'
       - '**.h'
       - 'fonts/**'
+      - 'legacy-partitions.csv'
+      - 'release-version.txt'
       - 'scripts/**'
       - 'tests/**'
       - '.github/workflows/esphome.yml'
@@ -23,6 +25,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,20 +35,34 @@ jobs:
       - name: Determine firmware version
         id: version
         shell: bash
+        env:
+          PREVIOUS_SHA: ${{ github.event.before }}
         run: |
-          version=1.0.0
+          version="$(cat release-version.txt)"
+          release_tag=""
+          version_re='(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})'
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="${GITHUB_REF#refs/tags/}"
-            [[ "$tag" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+            [[ "$tag" =~ ^v${version_re}$ ]]
             git merge-base --is-ancestor HEAD refs/remotes/origin/main
             version="${tag#v}"
+            release_tag="$tag"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ ]]
+            if [[ "$(git diff --name-only "$PREVIOUS_SHA" HEAD -- release-version.txt)" == release-version.txt ]]; then
+              release_tag="v$version"
+            fi
           fi
+          [[ "$version" =~ ^${version_re}$ ]]
           echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
       - name: Unit tests
         run: |
           python3 -m unittest discover -s tests -v
           g++ -std=c++17 -Wall -Wextra -Werror tests/ota_version.cpp -o /tmp/ota_version
           /tmp/ota_version
+          g++ -std=c++17 -Wall -Wextra -Werror tests/pms_cycle.cpp -o /tmp/pms_cycle
+          /tmp/pms_cycle
       # Never inject Wi-Fi, AP passwords or any other device secrets into CI.
       - name: Build generic ESP32-C3 firmware
         id: firmware
@@ -70,7 +88,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.release_tag != ''
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -84,9 +102,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
-          tag="${GITHUB_REF#refs/tags/}"
-          gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes \
+          latest="$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')"
+          python3 - "$latest" "$RELEASE_TAG" <<'PYTHON'
+          import re, sys
+          def parts(tag):
+              if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                  raise SystemExit(f"Not a stable release tag: {tag!r}")
+              return tuple(map(int, tag[1:].split(".")))
+          if parts(sys.argv[2]) <= parts(sys.argv[1]):
+              raise SystemExit("Refusing to publish an equal/older version as Latest")
+          PYTHON
+          args=(--verify-tag)
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            args=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$RELEASE_TAG" "${args[@]}" --draft --title "$RELEASE_TAG" --generate-notes \
             dist/air-monitor-esp32c3.ota.bin dist/air-monitor-ota-v2.json dist/SHA256SUMS
-          gh release edit "$tag" --draft=false --latest
+          gh release edit "$RELEASE_TAG" --draft=false --latest
