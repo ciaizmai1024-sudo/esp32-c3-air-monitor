@@ -1,49 +1,78 @@
+substitutions:
+  firmware_version: "1.0.0"
+
 esphome:
   name: air-monitor
   friendly_name: Air Monitor
-
+  project:
+    name: "ciaizmai1024.air-monitor"
+    version: ${firmware_version}
+  includes:
+    - ota_version.h
 
 esp32:
   board: esp32-c3-devkitm-1
   framework:
-    type: arduino
-
+    type: esp-idf
 
 logger:
   level: DEBUG
-
+  hardware_uart: USB_SERIAL_JTAG
 
 api:
+  reboot_timeout: 0s
 
-
+# Keep the LAN OTA path for migration and recovery.
 ota:
-  platform: esphome
+  - platform: esphome
+  - platform: http_request
 
-
+# Do not put ssid/password here: without a compiled station, ESPHome uses
+# a stable preference key across releases instead of the config hash.
 wifi:
+  reboot_timeout: 0s
 
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+# Credential recovery over USB without erasing flash.
+improv_serial:
 
-  ap:
-    ssid: "air-monitor"
-    password: !secret ap_password
+http_request:
+  verify_ssl: true
+  buffer_size_rx: 4096
+  timeout: 20s
 
-
-captive_portal:
-
+update:
+  - platform: http_request
+    id: github_firmware
+    name: "GitHub Firmware"
+    internal: true
+    source: https://github.com/ciaizmai1024-sudo/esp32-c3-air-monitor/releases/latest/download/air-monitor-ota-v2.json
+    update_interval: 1h
+    on_update_available:
+      then:
+        - if:
+            condition:
+              and:
+                - wifi.connected:
+                - switch.is_on: automatic_updates
+                - lambda: |-
+                    return air_monitor::is_newer_stable(x.latest_version, "${firmware_version}");
+            then:
+              - update.perform: github_firmware
 
 web_server:
   port: 80
   local: true
-
-
 
 # ======================
 # PMS SET 控制
 # ======================
 
 switch:
+  - platform: template
+    id: automatic_updates
+    name: "Automatic GitHub Updates"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
 
   - platform: gpio
     pin: GPIO3

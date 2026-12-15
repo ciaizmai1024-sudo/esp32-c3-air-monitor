@@ -1,0 +1,18 @@
+# Build only on the machine already holding the original secrets.yaml.
+# Do not upload this firmware: it contains the original Wi-Fi credentials.
+packages:
+  air_monitor: !include air-monitor.yaml
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - wifi.configure:
+          ssid: !secret wifi_ssid
+          password: !secret wifi_password
+          save: true
+          timeout: 60s
+          on_connect:
+            - logger.log: "Wi-Fi migration connected"
+          on_error:
+            - logger.log: "Wi-Fi migration did not connect; check original local secrets or use USB Improv"
