@@ -44,12 +44,10 @@ class PmsCycle {
   }
   uint32_t start_{0}, period_{0}, sample_{0};
   bool running_{false}, continuous_{false}, warmed_{false};
+};
 
-// ESPHome emits globals storage before user include headers. Keep the scheduler
-// in this header and call it only from generated lambda bodies after includes.
 inline PmsCycle &pms_controller() {
   static PmsCycle cycle;
   return cycle;
 }
-};
 }

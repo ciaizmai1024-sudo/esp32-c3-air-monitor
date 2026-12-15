@@ -6,6 +6,7 @@
 int main() {
   using Cycle = air_monitor::PmsCycle;
   using P = Cycle::Phase;
+  assert(&air_monitor::pms_controller() == &air_monitor::pms_controller());
   Cycle c;
   assert(c.phase(1000) == P::Paused);
   assert(c.tick(1000, true, 3, 10) == P::Warming);
