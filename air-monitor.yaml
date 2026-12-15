@@ -9,9 +9,11 @@ esphome:
     version: ${firmware_version}
   includes:
     - ota_version.h
+    - pms_cycle.h
 
 esp32:
   board: esp32-c3-devkitm-1
+  partitions: legacy-partitions.csv
   framework:
     type: esp-idf
 
@@ -74,22 +76,75 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
 
+  - platform: template
+    id: pms_monitoring
+    name: "PMS Monitoring"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
   - platform: gpio
     pin: GPIO3
     id: pms_power
-    name: "PMS Sleep Control"
+    internal: true
+    restore_mode: ALWAYS_OFF
 
-    restore_mode: ALWAYS_ON
+number:
+  - platform: template
+    id: pms_period
+    name: "PMS Cycle Interval"
+    unit_of_measurement: min
+    min_value: 2
+    max_value: 60
+    step: 1
+    initial_value: 3
+    mode: box
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: pms_sample_seconds
+    name: "PMS Sample Window"
+    unit_of_measurement: s
+    min_value: 5
+    max_value: 60
+    step: 1
+    initial_value: 10
+    mode: box
+    optimistic: true
+    restore_value: true
 
-    on_turn_on:
-      then:
-        - logger.log: "PMS working"
+globals:
+  - id: pms_cycle
+    type: air_monitor::PmsCycle
+    restore_value: false
+    initial_value: 'air_monitor::PmsCycle{}'
 
-    on_turn_off:
-      then:
-        - logger.log: "PMS sleeping"
-
-
+interval:
+  - interval: 250ms
+    then:
+      - lambda: |-
+          using Phase = air_monitor::PmsCycle::Phase;
+          const auto minutes = id(pms_period).state;
+          const auto seconds = id(pms_sample_seconds).state;
+          const bool ready = minutes >= 2 && minutes <= 60 && seconds >= 5 && seconds <= 60;
+          const auto phase = id(pms_cycle).tick(millis(), ready && id(pms_monitoring).state,
+                                               ready ? static_cast<unsigned>(minutes) : 3,
+                                               ready ? static_cast<unsigned>(seconds) : 10);
+          const bool awake = phase == Phase::Warming || phase == Phase::Sampling;
+          if (awake != id(pms_power).state) {
+            if (awake) id(pms_power).turn_on();
+            else id(pms_power).turn_off();
+          }
+          static bool initialized = false;
+          static auto previous = Phase::Paused;
+          if (!initialized || previous != phase) {
+            initialized = true;
+            previous = phase;
+            switch (phase) {
+              case Phase::Paused: id(pms_status).publish_state("Paused (last reading held)"); break;
+              case Phase::Warming: id(pms_status).publish_state("Warming up (last reading held)"); break;
+              case Phase::Sampling: id(pms_status).publish_state("Sampling"); break;
+              case Phase::Sleeping: id(pms_status).publish_state("Sleeping (last reading held)"); break;
+            }
+          }
 
 # ======================
 # UART PMS5003ST
@@ -145,7 +200,8 @@ sensor:
 
     uart_id: pms_uart
 
-    update_interval: 30s
+    # Keep UART in active mode; GPIO SET and the state machine own sleep.
+    update_interval: 0s
 
 
     pm_1_0:
@@ -153,6 +209,10 @@ sensor:
       id: pm1
 
       name: "PM1"
+      filters:
+        - lambda: |-
+            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            return x;
 
 
     pm_2_5:
@@ -160,6 +220,10 @@ sensor:
       id: pm25
 
       name: "PM2.5"
+      filters:
+        - lambda: |-
+            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            return x;
 
 
     pm_10_0:
@@ -167,6 +231,10 @@ sensor:
       id: pm10
 
       name: "PM10"
+      filters:
+        - lambda: |-
+            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            return x;
 
 
 
@@ -175,6 +243,10 @@ sensor:
       id: temperature
 
       name: "Temperature"
+      filters:
+        - lambda: |-
+            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            return x;
 
 
 
@@ -183,6 +255,10 @@ sensor:
       id: humidity
 
       name: "Humidity"
+      filters:
+        - lambda: |-
+            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            return x;
 
 
 
@@ -191,6 +267,10 @@ sensor:
       id: hcho
 
       name: "HCHO"
+      filters:
+        - lambda: |-
+            if (!id(pms_cycle).accepts(millis()) || !id(pms_monitoring).state) return {};
+            return x;
 
 
 
@@ -200,6 +280,10 @@ sensor:
 
 
 text_sensor:
+  - platform: template
+    name: "PMS Status"
+    id: pms_status
+    update_interval: never
 
 
   - platform: template
@@ -213,6 +297,7 @@ text_sensor:
     lambda: |-
 
       float pm=id(pm25).state;
+      if (isnan(pm)) return {"Waiting"};
 
 
       if(pm<=35)

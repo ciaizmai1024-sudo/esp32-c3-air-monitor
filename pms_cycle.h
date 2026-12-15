@@ -1,0 +1,42 @@
+#pragma once
+#include <cstdint>
+
+namespace air_monitor {
+class PmsCycle {
+ public:
+  enum class Phase { Paused, Warming, Sampling, Sleeping };
+  static constexpr uint32_t warmup_ms = 30000;
+
+  Phase tick(uint32_t now, bool enabled, unsigned minutes, unsigned seconds) {
+    if (!enabled) {
+      running_ = false;
+      return Phase::Paused;
+    }
+    if (!running_ || now - start_ >= period_) {
+      start_ = now;
+      period_ = bounded(minutes, 2, 60) * 60000U;
+      sample_ = bounded(seconds, 5, 60) * 1000U;
+      running_ = true;
+    }
+    return phase(now);
+  }
+
+  Phase phase(uint32_t now) const {
+    if (!running_)
+      return Phase::Paused;
+    const uint32_t age = now - start_;
+    if (age < warmup_ms)
+      return Phase::Warming;
+    return age < warmup_ms + sample_ ? Phase::Sampling : Phase::Sleeping;
+  }
+
+  bool accepts(uint32_t now) const { return phase(now) == Phase::Sampling; }
+
+ private:
+  static unsigned bounded(unsigned x, unsigned low, unsigned high) {
+    return x < low ? low : (x > high ? high : x);
+  }
+  uint32_t start_{0}, period_{0}, sample_{0};
+  bool running_{false};
+};
+}

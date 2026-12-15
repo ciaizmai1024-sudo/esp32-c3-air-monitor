@@ -8,6 +8,7 @@ on:
       - '**.yaml'
       - '**.h'
       - 'fonts/**'
+      - 'legacy-partitions.csv'
       - 'scripts/**'
       - 'tests/**'
       - '.github/workflows/esphome.yml'
@@ -45,6 +46,8 @@ jobs:
           python3 -m unittest discover -s tests -v
           g++ -std=c++17 -Wall -Wextra -Werror tests/ota_version.cpp -o /tmp/ota_version
           /tmp/ota_version
+          g++ -std=c++17 -Wall -Wextra -Werror tests/pms_cycle.cpp -o /tmp/pms_cycle
+          /tmp/pms_cycle
       # Never inject Wi-Fi, AP passwords or any other device secrets into CI.
       - name: Build generic ESP32-C3 firmware
         id: firmware
