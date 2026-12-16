@@ -13,6 +13,8 @@ esphome:
     - history_ring.h
     - history_page.h
     - history_web.h
+    - web_access.h
+    - air_live.h
     - air_web.h
   on_boot:
     - priority: 350
@@ -163,6 +165,19 @@ number:
     restore_value: true
 
 interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace air_monitor::live;
+          snapshot().publish({
+              {id(pm25).state, id(pm25).has_state()},
+              {id(temperature).state, id(temperature).has_state()},
+              {id(humidity).state, id(humidity).has_state()},
+              {id(pm1).state, id(pm1).has_state()},
+              {id(pm10).state, id(pm10).has_state()},
+              {id(hcho).state, id(hcho).has_state()},
+              phase_from_status(id(pms_status).state),
+          });
   - interval: 250ms
     then:
       - lambda: |-
@@ -420,9 +435,9 @@ display:
       if (show_login && (screen_cycle++ % 4 == 0)) {
         it.print(0, 0, id(f16), "Web login");
         it.print(0, 19, id(f12), "User: air");
-        const auto *key = web_server::air_pages().password();
-        it.printf(0, 34, id(f12), "%.8s", key);
-        it.printf(0, 48, id(f12), "%.8s", key + 8);
+        const auto key = web_server::air_pages().password();
+        it.printf(0, 34, id(f12), "%.8s", key.data());
+        it.printf(0, 48, id(f12), "%.8s", key.data() + 8);
         return;
       }
 

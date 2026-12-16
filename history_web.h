@@ -1,6 +1,7 @@
 #pragma once
 
 #include "history_ring.h"
+#include "web_access.h"
 #include "history_page.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/core/log.h"
@@ -77,6 +78,7 @@ class HistoryHandler final : public esphome::web_server_idf::AsyncWebHandler {
   bool isRequestHandlerTrivial() const override { return false; }
 
   void handleRequest(Request *request) override {
+    if (!air_monitor::access::settings().authorize(request, request->method() == HTTP_GET)) return;
     char url_buf[Request::URL_BUF_SIZE];
     const auto path = request->url_to(url_buf);
     if (path == "/history") {
@@ -171,7 +173,7 @@ inline void register_web() {
   static HistoryHandler handler;
   auto *base = esphome::web_server_base::global_web_server_base;
   if (base != nullptr)
-    base->add_handler(&handler);
+    base->add_handler_without_auth(&handler);
 }
 
 }  // namespace air_monitor::history

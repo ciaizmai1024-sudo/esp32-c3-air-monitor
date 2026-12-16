@@ -65,6 +65,11 @@ jobs:
           /tmp/pms_cycle
           g++ -std=c++17 -Wall -Wextra -Werror tests/history_ring.cpp -o /tmp/history_ring
           /tmp/history_ring
+          g++ -std=c++17 -Wall -Wextra -Werror -I tests/web_stubs tests/web_access.cpp -o /tmp/web_access
+          /tmp/web_access
+          g++ -std=c++17 -Wall -Wextra -Werror -I. -pthread tests/live_test.cpp -o /tmp/live_test
+          /tmp/live_test
+          node tests/live_page.cjs air_web.h
           python3 tests/check_local_web.py
           node --test tests/ota_page.cjs tests/history_page.cjs
       # Never inject Wi-Fi, AP passwords or any other device secrets into CI.
