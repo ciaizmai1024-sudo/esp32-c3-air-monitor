@@ -1,6 +1,8 @@
 #pragma once
 
 #include "air_live.h"
+#include "settings_bridge.h"
+#include "settings_page.h"
 
 #include <array>
 #include <cstdint>
@@ -195,8 +197,8 @@ class AirPages final : public AsyncWebHandler {
     const auto url = request->url_to(path);
     if (request->method() == HTTP_GET)
       return url == "/" || url == "/live" || url == "/ota" || url == "/air-ready" ||
-             url == "/access" || url == "/air-access" || url == "/air-live";
-    if (request->method() == HTTP_POST && url == "/air-access") return true;
+             url == "/access" || url == "/air-access" || url == "/air-live" || url == "/air-settings";
+    if (request->method() == HTTP_POST && (url == "/air-access" || url == "/air-settings")) return true;
     if (request->method() != HTTP_POST || url != "/update")
       return false;
     // The normal ESPHome OTA handler allows CLI clients without browser headers.
@@ -220,6 +222,10 @@ class AirPages final : public AsyncWebHandler {
                           ((url == "/" && !native_ui) || url == "/air-ready" || url == "/air-live");
     auto &settings = air_monitor::access::settings();
     if (!settings.authorize(request, read_only)) return;
+    if (url == "/air-settings") {
+      serve_device_settings(request);
+      return;
+    }
     if (request->method() == HTTP_POST) {
       if (url != "/air-access" || !air_monitor::access::own_browser_origin(request)) {
         request->send(403, "text/plain", "Use this device's own settings page");
@@ -246,10 +252,6 @@ class AirPages final : public AsyncWebHandler {
       request->send(response);
       return;
     }
-    if (url == "/live") {
-      request->redirect("/?settings=1");
-      return;
-    }
     if (native_ui) {
       live_->handle_index_request(request);
       return;
@@ -268,7 +270,7 @@ class AirPages final : public AsyncWebHandler {
       request->send(response);
       return;
     }
-    const char *page = url == "/" ? DASHBOARD : (url == "/access" ? ACCESS_PAGE : OTA_PAGE);
+    const char *page = url == "/" ? DASHBOARD : (url == "/access" ? ACCESS_PAGE : (url == "/live" ? SETTINGS_PAGE : OTA_PAGE));
     auto *response = request->beginResponse(200, "text/html; charset=utf-8",
         reinterpret_cast<const uint8_t *>(page), std::strlen(page));
     response->addHeader("Cache-Control", "no-store");
@@ -280,6 +282,41 @@ class AirPages final : public AsyncWebHandler {
   }
 
  private:
+  static void serve_device_settings(AsyncWebServerRequest *request) {
+    using namespace air_monitor::device_settings;
+    if (request->method() == HTTP_GET) {
+      const auto current = bridge().current();
+      if (!current) {
+        request->send(503, "text/plain", "Settings not ready");
+        return;
+      }
+      auto *response = request->beginResponse(200, "application/json", json(*current));
+      response->addHeader("Cache-Control", "no-store");
+      request->send(response);
+      return;
+    }
+    if (!air_monitor::access::own_browser_origin(request)) {
+      request->send(403, "text/plain", "Use this device's own settings page");
+      return;
+    }
+    const auto header = [&](const char *name) { return request->get_header(name).value_or(""); };
+    Values next;
+    if (!parse_uint(header("X-Air-Minutes"), 2, 60, next.minutes) ||
+        !parse_uint(header("X-Air-Seconds"), 5, 60, next.seconds) ||
+        !parse_flag(header("X-Air-Monitor"), next.monitor) ||
+        !parse_flag(header("X-Air-Continuous"), next.continuous) ||
+        !parse_flag(header("X-Air-OLED-Chinese"), next.oled_chinese) ||
+        !parse_flag(header("X-Air-Automatic-Updates"), next.automatic_updates)) {
+      request->send(400, "text/plain", "Invalid settings");
+      return;
+    }
+    if (!bridge().submit(next)) {
+      request->send(409, "text/plain", "Settings busy");
+      return;
+    }
+    request->send(202, "text/plain", "Accepted");
+  }
+
   static constexpr uint32_t PASSWORD_MAGIC = 0x304C5741U;
   struct PasswordRecord {
     uint32_t magic;

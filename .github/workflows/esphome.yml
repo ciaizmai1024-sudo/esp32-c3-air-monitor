@@ -67,6 +67,9 @@ jobs:
           /tmp/history_ring
           g++ -std=c++17 -Wall -Wextra -Werror -I tests/web_stubs tests/web_access.cpp -o /tmp/web_access
           /tmp/web_access
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread tests/settings_bridge.cpp -o /tmp/settings_bridge
+          /tmp/settings_bridge
+          node --test tests/settings_page.cjs
           g++ -std=c++17 -Wall -Wextra -Werror -I. -pthread tests/live_test.cpp -o /tmp/live_test
           /tmp/live_test
           node tests/live_page.cjs air_web.h
