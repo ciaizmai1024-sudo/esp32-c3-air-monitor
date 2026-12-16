@@ -290,7 +290,7 @@ class AirPages final : public AsyncWebHandler {
         request->send(503, "text/plain", "Settings not ready");
         return;
       }
-      auto *response = request->beginResponse(200, "application/json", json(*current));
+      auto *response = request->beginResponse(200, "application/json", air_monitor::device_settings::json(*current));
       response->addHeader("Cache-Control", "no-store");
       request->send(response);
       return;
