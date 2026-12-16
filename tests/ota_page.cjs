@@ -6,7 +6,7 @@ const { test } = require('node:test');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'air_web.h'), 'utf8');
 const scripts = Array.from(source.matchAll(/<script>([\s\S]*?)<\/script>/g));
-const script = scripts[1][1];
+const script = scripts.find(m => m[1].includes("xhr.open('POST','/update')"))[1];
 
 function page(sequence) {
   const form = { addEventListener(_, cb) { this.submit = cb; } };

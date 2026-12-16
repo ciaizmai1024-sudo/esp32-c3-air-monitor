@@ -1,4 +1,6 @@
 substitutions:
+  default_pms_minutes: "5"
+  default_pms_seconds: "40"
   firmware_version: "1.0.0"
 
 esphome:
@@ -13,6 +15,10 @@ esphome:
     - history_ring.h
     - history_page.h
     - history_web.h
+    - web_access.h
+    - air_live.h
+    - settings_bridge.h
+    - settings_page.h
     - air_web.h
   on_boot:
     - priority: 350
@@ -146,7 +152,7 @@ number:
     min_value: 2
     max_value: 60
     step: 1
-    initial_value: 3
+    initial_value: ${default_pms_minutes}
     mode: box
     optimistic: true
     restore_value: true
@@ -157,22 +163,61 @@ number:
     min_value: 5
     max_value: 60
     step: 1
-    initial_value: 10
+    initial_value: ${default_pms_seconds}
     mode: box
     optimistic: true
     restore_value: true
 
 interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          using namespace air_monitor::live;
+          snapshot().publish({
+              {id(pm25).state, id(pm25).has_state()},
+              {id(temperature).state, id(temperature).has_state()},
+              {id(humidity).state, id(humidity).has_state()},
+              {id(pm1).state, id(pm1).has_state()},
+              {id(pm10).state, id(pm10).has_state()},
+              {id(hcho).state, id(hcho).has_state()},
+              phase_from_status(id(pms_status).state),
+          });
   - interval: 250ms
     then:
       - lambda: |-
           using Phase = air_monitor::PmsCycle::Phase;
+          auto &bridge = air_monitor::device_settings::bridge();
+          const auto turn = [](auto *component, bool on) {
+            if (component->state != on) {
+              if (on) component->turn_on(); else component->turn_off();
+            }
+          };
+          const auto set_value = [](auto *component, unsigned value) {
+            if (component->state != static_cast<float>(value)) {
+              auto call = component->make_call();
+              call.set_value(static_cast<float>(value));
+              call.perform();
+            }
+          };
+          if (const auto next = bridge.take()) {
+            set_value(id(pms_period), next->minutes);
+            set_value(id(pms_sample_seconds), next->seconds);
+            turn(id(pms_monitoring), next->monitor);
+            turn(id(pms_continuous), next->continuous);
+            turn(id(oled_chinese), next->oled_chinese);
+            turn(id(automatic_updates), next->automatic_updates);
+          }
           const auto minutes = id(pms_period).state;
           const auto seconds = id(pms_sample_seconds).state;
           const bool ready = minutes >= 2 && minutes <= 60 && seconds >= 5 && seconds <= 60;
+          if (ready) {
+            bridge.observe({static_cast<unsigned>(minutes), static_cast<unsigned>(seconds),
+                            id(pms_monitoring).state, id(pms_continuous).state,
+                            id(oled_chinese).state, id(automatic_updates).state});
+          }
           const auto phase = air_monitor::pms_controller().tick(millis(), ready && id(pms_monitoring).state,
-                                               ready ? static_cast<unsigned>(minutes) : 3,
-                                               ready ? static_cast<unsigned>(seconds) : 10,
+                                               ready ? static_cast<unsigned>(minutes) : ${default_pms_minutes},
+                                               ready ? static_cast<unsigned>(seconds) : ${default_pms_seconds},
                                                id(pms_continuous).state);
           const bool awake = phase == Phase::Warming || phase == Phase::Sampling;
           if (awake != id(pms_power).state) {
@@ -420,9 +465,9 @@ display:
       if (show_login && (screen_cycle++ % 4 == 0)) {
         it.print(0, 0, id(f16), "Web login");
         it.print(0, 19, id(f12), "User: air");
-        const auto *key = web_server::air_pages().password();
-        it.printf(0, 34, id(f12), "%.8s", key);
-        it.printf(0, 48, id(f12), "%.8s", key + 8);
+        const auto key = web_server::air_pages().password();
+        it.printf(0, 34, id(f12), "%.8s", key.data());
+        it.printf(0, 48, id(f12), "%.8s", key.data() + 8);
         return;
       }
 
